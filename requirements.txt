@@ -1,0 +1,32 @@
+# Python 3.12.9 | Windows-11 | AMD64
+# Собрано по фактическим импортам: scripts/export_requirements.py
+# Установка: pip install -r requirements.txt
+
+# данные и хранилище
+numpy==2.5.5
+pandas==2.2.3
+psycopg2-binary==2.9.10
+python-dotenv==1.0.1
+SQLAlchemy==2.0.36
+
+# модель
+scikit-learn==1.9.1
+
+# API
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn[standard]==0.55.0
+
+# ноутбуки и отчёты
+jupyterlab==4.3.1
+matplotlib==3.9.2
+openpyxl==3.1.5
+
+# тесты и покрытие
+httpx==0.29.0
+pytest==9.2.0
+pytest-cov==7.1.0
+
+# --- необязательные: проект работает и без них ---
+# kafka-python  # KafkaBus: импорт внутри метода, нужен только с брокером
+# redis  # RedisOnlineStore: альтернатива Postgres для online-хранилища

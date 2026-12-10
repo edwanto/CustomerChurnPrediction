@@ -1,0 +1,14 @@
+.venv/
+.venv-check/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+_trash_*/
+.env
+data/processed/scores_old.parquet
+data/processed/quality_old.json
+
+# временные копии рисунков, старая колода, мёртвый скрипт
+_old_media/
+docs/presentation_old.pptx
+architecture.bat

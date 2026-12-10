@@ -1,0 +1,137 @@
+﻿"""Схемы запросов и ответов API.
+
+Перечень признаков загружается из витрины при старте, а не перечисляется
+в коде: 37 колонок — часть контракта данных, и дублирование списка в
+исходниках гарантирует расхождение при изменении витрины.
+
+Диапазоны значений намеренно не задаются. Блок 3 показал, что единицы
+измерения счётных признаков различаются между половинами партии (§8.7),
+поэтому фиксация границ в схеме закрепила бы непроверенное предположение.
+Проверяются наличие, тип и конечность значения.
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Union
+
+from src.feature_store.events import (
+    AppSession, ComplaintFiled, CouponUsed, CustomerRegistered,
+    OrderPlaced, ProfileUpdated,
+)
+
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+
+def build_feature_model(features: list[str]) -> type[BaseModel]:
+    """Pydantic-модель на фактический набор признаков витрины."""
+    fields: dict[str, Any] = {
+        name: (float, Field(..., description=f"признак {name}"))
+        for name in features
+    }
+    return create_model(
+        "CustomerFeatures",
+        __config__=ConfigDict(extra="forbid", allow_inf_nan=False),
+        **fields,
+    )
+
+
+class PredictionResponse(BaseModel):
+    churn_probability: float = Field(..., ge=0.0, le=1.0,
+                                     description="вероятность оттока")
+    decision: bool = Field(..., description="решение при рабочем пороге")
+    threshold: float = Field(..., description="использованный порог")
+    model: str = Field(..., description="идентификатор модели")
+
+
+class BatchRequest(BaseModel):
+    customers: list[dict[str, float]] = Field(
+        ..., min_length=1, max_length=1000,
+        description="список объектов с 37 признаками")
+
+
+class BatchResponse(BaseModel):
+    predictions: list[PredictionResponse]
+    n: int
+
+
+class HealthResponse(BaseModel):
+    status: str
+    model_loaded: bool
+    n_features: int
+    database: str = "unknown"      # "ok" | "unavailable" | "unknown"
+
+
+class ReadyResponse(BaseModel):
+    status: str
+    model: str
+    database: str
+    detail: str | None = None
+
+
+class ModelInfoResponse(BaseModel):
+    algorithm: str = Field(
+        ..., description="фактический класс загруженного объекта")
+    params: dict[str, Any]
+    n_features: int
+    features: list[str]
+    threshold: float = Field(
+        ..., description="порог онлайн-пути; записанное решение "
+                         "пользуется порогами из docs/thresholds.csv")
+    trained_on: int
+    positives: int
+    version: str = "unknown"
+
+
+class FeatureResponse(BaseModel):
+    customer_id: int
+    as_of: str = Field(..., description="дата, на которую посчитаны признаки")
+    stored_as_of: str = Field(..., description="дата, на которую они сохранены")
+    recomputed: bool = Field(..., description="пересчитаны, а не прочитаны как есть")
+    version: int
+    # dict[str, Any], а не float: в признаках есть булевы индикаторы, и
+    # приводить True к 1.0 значило бы менять то, что лежит в хранилище
+    features: dict[str, Any]
+
+
+class StoredPredictionRequest(BaseModel):
+    customer_id: int = Field(..., ge=1)
+    as_of: date | None = Field(
+        None, description="дата расчёта; по умолчанию сохранённая")
+
+
+class StoredPredictionResponse(PredictionResponse):
+    """Записанное решение. Наследует поля ответа, но меняет их смысл.
+
+    Здесь decision и threshold относятся не к онлайн-порогу 0.3333, а к
+    записанной зоне: decision = risk_band != "low", threshold = 0.1481 —
+    граница средней зоны из docs/thresholds.csv. Описания полей
+    перекрыты, чтобы Swagger не приписывал этому ответу чужой порог.
+    """
+
+    decision: bool = Field(
+        ..., description="контакт по записанной зоне: risk_band != low")
+    threshold: float = Field(
+        ..., description="граница средней зоны 0.1481 из docs/thresholds.csv")
+    risk_band: str = Field(
+        ..., description="зона риска: high | medium | low")
+    customer_id: int
+    as_of: str = Field(
+        ..., description="дата расчёта записанного решения (scored_at)")
+
+
+class EventResponse(BaseModel):
+    applied: bool
+    created: bool = Field(..., description="состояние клиента создано этим событием")
+    customer_id: int
+    as_of: str
+    version: int
+    features: dict[str, Any]
+
+
+# Размеченное объединение: тип события выбирает класс схемы, поэтому
+# неверное тело даёт 422 с указанием поля, а не общий отказ.
+EventPayload = Annotated[
+    Union[CustomerRegistered, ProfileUpdated, AppSession, OrderPlaced,
+          CouponUsed, ComplaintFiled],
+    Field(discriminator="type"),
+]

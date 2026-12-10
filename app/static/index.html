@@ -1,0 +1,296 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Отток — очередь и качество</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e6e8ee;--dim:#9aa3b2;--acc:#5b8def}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 24px;border-bottom:1px solid var(--line);display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:18px;margin:0;font-weight:650}
+.sub{color:var(--dim);font-size:13px}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+main{padding:18px 24px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
+@media(max-width:1040px){main{grid-template-columns:1fr}}
+.col{display:grid;gap:18px;min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+h2{font-size:12px;margin:0 0 12px;color:var(--dim);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#1d2129}
+tbody tr.sel{background:#232936}
+.pill{padding:1px 8px;border-radius:99px;font-size:12px;display:inline-block}
+.high{background:rgba(229,72,77,.16);color:#ff8a8d}
+.medium{background:rgba(245,165,36,.16);color:#f7c26a}
+.low{background:rgba(48,164,108,.16);color:#6fd39b}
+button{background:#222733;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:5px 11px;cursor:pointer;font:inherit;font-size:13px}
+button:hover{background:#2a3040}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input{background:#0d1016;border:1px solid var(--line);color:var(--fg);border-radius:7px;padding:6px 9px;width:100%;font:inherit}
+label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+.err{color:#ff8a8d;font-size:13px;margin-top:8px}
+.mono{font-variant-numeric:tabular-nums}
+.bar{height:7px;border-radius:4px;background:var(--acc);min-width:1px}
+.bar.neg{background:#e5484d}
+.empty{color:var(--dim);font-size:13px}
+.note{color:var(--dim);font-size:12px;margin-top:6px;line-height:1.4}
+</style>
+</head>
+<body>
+<header>
+  <h1>Прогнозирование оттока</h1>
+  <span class="sub" id="hdr">загрузка…</span>
+  <span class="sub" style="margin-left:auto"><a href="/docs">/docs</a> · <a href="/quality">/quality</a> · <a href="/health">/health</a></span>
+</header>
+
+<main>
+  <div class="col">
+    <section>
+      <h2>Очередь: у кого риск выше</h2>
+      <div class="row" style="margin-bottom:12px">
+        <button data-band="" class="on">все</button>
+        <button data-band="high">high</button>
+        <button data-band="medium">medium</button>
+        <button data-band="low">low</button>
+        <span class="sub" id="qcount"></span>
+      </div>
+      <table>
+        <thead><tr><th>клиент</th><th>вероятность</th><th>группа</th><th>стаж</th><th>жалоба</th><th>дней с заказа</th></tr></thead>
+        <tbody id="qbody"></tbody>
+      </table>
+      <div class="err" id="qerr"></div>
+    </section>
+
+    <section>
+      <h2>Карточка клиента</h2>
+      <div id="card" class="empty">выберите строку в очереди</div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>Качество</h2>
+      <table><tbody id="qbody2"></tbody></table>
+      <div class="err" id="qerr2"></div>
+    </section>
+
+    <section>
+      <h2>Песочница: изменить клиента</h2>
+      <label>клиент</label><input id="s_customer" type="number" value="50021" min="1">
+      <label>стаж, месяцев</label><input id="s_tenure" type="number" value="0" min="0" max="61">
+      <label>жалоба (0/1)</label><input id="s_complain" type="number" value="1" min="0" max="1">
+      <label>дней с заказа</label><input id="s_day" type="number" value="7" min="0" max="60">
+      <div class="row" style="margin-top:12px"><button id="s_go">Пересчитать</button></div>
+      <div id="s_out" style="margin-top:12px"></div>
+      <div class="err" id="s_err"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+  // Если страница открыта не с uvicorn — сказать это прямо, а не «сервер не отвечает».
+if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  document.body.insertAdjacentHTML('afterbegin',
+    '<div style="background:#e5484d;color:#fff;padding:14px 24px;font:15px system-ui">' +
+    'Страница открыта не с сервера приложения: <b>' + location.origin + '</b>. ' +
+    'Откройте <a href="http://127.0.0.1:8000/ui" style="color:#fff">http://127.0.0.1:8000/ui</a>' +
+    '</div>');
+}
+const $ = id => document.getElementById(id);
+const fx = v => (typeof v === 'number' ? v.toFixed(4) : String(v));
+const STATE = {health: null, quality: null, queue: []};
+let BAND = '';
+
+async function get(url, opts) {
+  const r = await fetch(url, Object.assign({headers: {'accept': 'application/json'}}, opts || {}));
+  const text = await r.text();
+  let data;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!r.ok) {
+    const body = data && data.detail ? JSON.stringify(data.detail)
+               : typeof data === 'string' ? data.slice(0, 200)
+               : JSON.stringify(data).slice(0, 200);
+    throw new Error('HTTP ' + r.status + ' · ' + r.url + ' · ' + body);
+  }
+  return data;
+}
+
+function fail(el, e) {
+  el.textContent = 'ошибка: ' + (e && e.message ? e.message : String(e));
+}
+
+function paintHeader() {
+  const h = STATE.health, q = STATE.quality;
+  if (!h) return;
+  let s = h['профилей'] + ' профилей · ' + h['модель'] +
+          ' · пороги ' + h['пороги'].high + ' / ' + h['пороги'].medium;
+  if (q && q['оценки'] && q['оценки'].length) {
+    const honest = q['оценки'][q['оценки'].length - 1];
+    s = h['профилей'] + ' профилей · ' + h['модель'] +
+        ' · AP ' + fx(honest.ap) +
+        ' [' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']';
+  }
+  $('hdr').textContent = s;
+}
+
+async function loadHealth() {
+  try {
+    STATE.health = await get('/health');
+    paintHeader();
+  } catch (e) {
+    $('hdr').textContent = 'сервер не отвечает — смотрите /health';
+    fail($('qerr'), e);
+  }
+}
+
+async function loadQuality() {
+  $('qerr2').textContent = '';
+  try {
+    const q = await get('/quality');
+    STATE.quality = q;
+    const rows = q['оценки'].map(e =>
+      '<tr><td>' + e.label + '</td><td class="mono">' + fx(e.ap) +
+      '</td><td class="mono" style="color:var(--dim)">' + e.n + '</td></tr>').join('');
+    $('qbody2').innerHTML = rows +
+      '<tr><td>разрыв</td><td class="mono">' + fx(q['разрыв']) + '</td><td></td></tr>' +
+      '<tr><td>se / sd</td><td class="mono">' + fx(q.se) + ' / ' + fx(q.sd) + '</td><td></td></tr>' +
+      '<tr><td>95 % ДИ</td><td class="mono">[' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']</td><td></td></tr>' +
+      '<tr><td>пороги</td><td class="mono">' + q['пороги'].high + ' / ' + q['пороги'].medium + '</td><td></td></tr>' +
+      '<tr><td>профилей</td><td class="mono">' + q['профилей'] + '</td><td></td></tr>';
+    paintHeader();
+  } catch (e) {
+    fail($('qerr2'), e);
+  }
+}
+
+async function loadQueue() {
+  $('qerr').textContent = '';
+  try {
+    const q = await get('/customers?limit=12' + (BAND ? '&band=' + BAND : ''));
+    STATE.queue = q['клиенты'] || [];
+    $('qcount').textContent = 'всего ' + q['всего'];
+    $('qbody').innerHTML = q['клиенты'].map(c =>
+      '<tr data-id="' + c.customer_id + '">' +
+      '<td class="mono">' + c.customer_id + '</td>' +
+      '<td class="mono">' + fx(c.churn_proba) + '</td>' +
+      '<td><span class="pill ' + c.risk_band + '">' + c.risk_band + '</span></td>' +
+      '<td class="mono">' + c.tenure + '</td>' +
+      '<td class="mono">' + c.complain + '</td>' +
+      '<td class="mono">' + c.day_since_last_order + '</td></tr>').join('');
+  } catch (e) {
+    fail($('qerr'), e);
+  }
+}
+
+// Песочница стартует с выбранного клиента: «Пересчитать» без правок
+// покажет разницу между пересчётом и записанной оценкой.
+function fillSandbox(rec) {
+  if (!rec) return;
+  $('s_customer').value = rec.customer_id;
+  $('s_tenure').value = rec.tenure;
+  $('s_complain').value = rec.complain;
+  $('s_day').value = rec.day_since_last_order;
+}
+
+async function openCard(id) {
+  $('card').className = 'empty';
+  $('card').textContent = 'загрузка…';
+  try {
+    const c = await get('/customers/' + id);
+    const list = c['вклады'] || [];
+    let html = '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
+      '<b class="mono">' + c.customer_id + '</b>' +
+      '<span><span class="pill ' + c.risk_band + '">' + c.risk_band + '</span>' +
+      '<span class="mono" style="margin-left:8px">' + fx(c.churn_proba) + '</span></span></div>';
+    if (list.length) {
+      const max = Math.max.apply(null, list.map(v => Math.abs(v['вклад']))) || 1;
+      html += '<table><thead><tr><th>признак</th><th>вклад</th><th style="width:40%"></th></tr></thead><tbody>' +
+        list.map(v => {
+          const w = Math.max(2, Math.round(Math.abs(v['вклад']) / max * 100));
+          return '<tr style="cursor:default"><td>' + v['признак'] + '</td>' +
+            '<td class="mono">' + v['вклад'].toFixed(3) + '</td>' +
+            '<td><div class="bar' + (v['вклад'] < 0 ? ' neg' : '') + '" style="width:' + w + '%"></div></td></tr>';
+        }).join('') + '</tbody></table>';
+    } else {
+      html += '<div class="empty">' + (c['примечание'] || 'вкладов нет') + '</div>';
+    }
+    $('card').className = '';
+    $('card').innerHTML = html;
+  } catch (e) {
+    $('card').className = '';
+    $('card').textContent = '';
+    fail($('card'), e);
+  }
+}
+
+$('qbody').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr');
+  if (!tr) return;
+  document.querySelectorAll('#qbody tr').forEach(x => x.classList.remove('sel'));
+  tr.classList.add('sel');
+  fillSandbox(STATE.queue.find(x => String(x.customer_id) === tr.dataset.id));
+  openCard(tr.dataset.id);
+});
+
+document.querySelectorAll('[data-band]').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('[data-band]').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    BAND = b.dataset.band;
+    loadQueue();
+  });
+});
+
+// Пересчёт идёт тем же артефактом, что и запись в mart, но признаки
+// берутся из другого источника, поэтому баллы расходятся: по 2006
+// строкам не совпадают 287 решений (14.3 %). Показываем оба числа
+// и разницу, иначе рядом стоящие оценки выглядят как ошибка.
+$('s_go').addEventListener('click', async () => {
+  $('s_err').textContent = '';
+  $('s_out').textContent = 'считаю…';
+  try {
+    const body = {
+      customer_id: Number($('s_customer').value),
+      tenure: Number($('s_tenure').value),
+      complain: Number($('s_complain').value),
+      day_since_last_order: Number($('s_day').value)
+    };
+    const [d, stored] = await Promise.all([
+      get('/score', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify(body)
+      }),
+      get('/customers/' + body.customer_id).catch(() => null)
+    ]);
+    let html = '<b class="mono" style="font-size:20px">' + fx(d.churn_proba) + '</b> ' +
+      '<span class="pill ' + d.risk_band + '">' + d.risk_band + '</span>' +
+      '<div class="note">клиент ' + d.customer_id + ' · пересчёт развёрнутой моделью</div>';
+    if (stored) {
+      const delta = d.churn_proba - stored.churn_proba;
+      html += '<div class="note">записанная оценка: <b class="mono">' +
+        fx(stored.churn_proba) + '</b>' +
+        (Math.abs(delta) > 0.0005
+          ? ' · разница ' + (delta > 0 ? '+' : '') + delta.toFixed(4) +
+            ' — пересчёт тем же артефактом, расхождение 287 строк из 2006 (14.3 %)'
+          : ' · совпадает') + '</div>';
+    }
+    $('s_out').innerHTML = html;
+  } catch (e) {
+    $('s_out').textContent = '';
+    fail($('s_err'), e);
+  }
+});
+
+loadHealth();
+loadQueue();
+loadQuality();
+</script>
+</body>
+</html>

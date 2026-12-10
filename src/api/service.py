@@ -1,0 +1,182 @@
+﻿"""Загрузка данных, модель и предсказание.
+
+Модель берётся из сохранённого артефакта models/hgb_final.joblib —
+калиброванного, обученного ноутбуком 04 на всех 2006 профилях CORE.
+Обучение при старте оставлено только аварийным путём: оно даёт in-sample
+баллы, то есть модель отвечает по строкам, которые видела при обучении,
+и её ответы не переносятся на новых клиентов.
+
+Записанное решение — внефолдовый калиброванный балл и зона — лежит
+в mart.customer_churn_scores; его отдаёт /predict/from-store.
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import HistGradientBoostingClassifier
+
+from src.utils.db import query_df
+
+ROOT = Path(__file__).resolve().parents[2]
+PARAMS_PATH = ROOT / "docs" / "model_params_hgb.json"
+MODEL_PATH = ROOT / "models" / "hgb_final.joblib"
+
+ARTIFACT_VERSION = "hgb-37-isotonic-v1"
+FIT_VERSION = "hgb-37-fit"
+
+KEY = "customer_id"
+LABEL = "churn"
+TECH = {"load_id"}
+
+# Рабочий порог онлайн-пути. Правило решения при отношении цены пропуска
+# к цене ложного срабатывания 2:1: p >= c_FA / (c_FA + c_miss) = 1/3.
+# На внефолдовых баллах (2006 профилей) порог 1/3 отбирает 419 строк
+# (20.9 %), precision 0.7399, recall 0.8447, lift 4.04, 1.35 контакта
+# на пойманного уходящего — практически политика 20 % охвата из
+# docs/thresholds.csv (401 строка, precision 0.7606, 1.31 контакта).
+THRESHOLD = 1.0 / 3.0
+
+
+class FeatureMismatch(ValueError):
+    """Набор признаков в запросе не совпадает с витриной."""
+
+    def __init__(self, missing: list[str], extra: list[str]):
+        self.missing = missing
+        self.extra = extra
+        parts = []
+        if missing:
+            parts.append(f"отсутствуют {len(missing)}: {missing[:5]}")
+        if extra:
+            parts.append(f"лишние {len(extra)}: {extra[:5]}")
+        super().__init__("; ".join(parts))
+
+
+@lru_cache(maxsize=1)
+def _load_data() -> tuple[pd.DataFrame, np.ndarray]:
+    """Витрина и выровненные по ключу метки."""
+    X = query_df("select * from features.customer_features order by 1")
+    y = query_df("select * from mart.churn_labels order by 1")
+
+    xk = X[KEY].astype(str)
+    yk = y[KEY].astype(str)
+    if not xk.is_unique or not yk.is_unique:
+        raise RuntimeError("ключ не уникален: соединение неоднозначно")
+    if set(xk) != set(yk):
+        raise RuntimeError("наборы ключей витрины и меток расходятся")
+
+    labels = pd.Series(y[LABEL].to_numpy(), index=yk).loc[xk].to_numpy()
+    return X.reset_index(drop=True), labels
+
+
+@lru_cache(maxsize=1)
+def get_features() -> tuple[str, ...]:
+    X, _ = _load_data()
+    return tuple(c for c in X.columns if c not in TECH and c != KEY)
+
+
+@lru_cache(maxsize=1)
+def get_params() -> dict:
+    if not PARAMS_PATH.exists():
+        return {}
+    return json.loads(PARAMS_PATH.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def _load_model() -> tuple[object, str]:
+    """Артефакт, если он есть; иначе обучение на всей витрине.
+
+    Второй путь помечен "fit" не случайно: обучение на всей витрине
+    означает, что каждый клиент попал в обучение, и ответ по нему заучен,
+    а не предсказан.
+    """
+    if MODEL_PATH.exists():
+        obj = joblib.load(MODEL_PATH)
+        model = obj.get("model", obj) if isinstance(obj, dict) else obj
+        n_in = getattr(model, "n_features_in_", None)
+        if n_in is not None and int(n_in) != len(get_features()):
+            raise RuntimeError(
+                f"артефакт ждёт {n_in} признаков, витрина даёт "
+                f"{len(get_features())}: порядок и состав не совпадают")
+        return model, "artifact"
+
+    X, y = _load_data()
+    model = HistGradientBoostingClassifier(
+        early_stopping=False, random_state=42, **get_params())
+    model.fit(X[list(get_features())], y)
+    return model, "fit"
+
+
+def get_model():
+    return _load_model()[0]
+
+
+def model_source() -> str:
+    return _load_model()[1]
+
+
+def model_version() -> str:
+    return ARTIFACT_VERSION if model_source() == "artifact" else FIT_VERSION
+
+
+def _check_keys(payload: dict[str, float]) -> None:
+    features = set(get_features())
+    keys = set(payload)
+    missing = sorted(features - keys)
+    extra = sorted(keys - features)
+    if missing or extra:
+        raise FeatureMismatch(missing, extra)
+
+
+def _to_frame(payload: dict[str, float]) -> pd.DataFrame:
+    _check_keys(payload)
+    features = list(get_features())
+    values = np.array([payload[c] for c in features], dtype=float)
+    if not np.isfinite(values).all():
+        bad = [c for c, v in zip(features, values) if not np.isfinite(v)]
+        raise ValueError(f"неконечные значения: {bad[:5]}")
+    return pd.DataFrame([values], columns=features)
+
+
+def predict_one(payload: dict[str, float]) -> dict:
+    frame = _to_frame(payload)
+    proba = float(get_model().predict_proba(frame)[:, 1][0])
+    return {
+        "churn_probability": proba,
+        "decision": proba >= THRESHOLD,
+        "threshold": THRESHOLD,
+        "model": model_version(),
+    }
+
+
+def predict_batch(payloads: list[dict[str, float]]) -> list[dict]:
+    frames = [_to_frame(p) for p in payloads]
+    frame = pd.concat(frames, ignore_index=True)
+    probas = get_model().predict_proba(frame)[:, 1]
+    return [
+        {
+            "churn_probability": float(p),
+            "decision": bool(p >= THRESHOLD),
+            "threshold": THRESHOLD,
+            "model": model_version(),
+        }
+        for p in probas
+    ]
+
+
+def model_info() -> dict:
+    """Параметры модели. Набор ключей не расширяется: его читает схема ответа."""
+    X, y = _load_data()
+    return {
+        "algorithm": type(get_model()).__name__,
+        "params": get_params(),
+        "n_features": len(get_features()),
+        "features": list(get_features()),
+        "threshold": THRESHOLD,
+        "trained_on": len(X),
+        "positives": int(np.sum(y)),
+    }

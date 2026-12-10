@@ -1,0 +1,12 @@
+# pyproject.toml — фрагмент
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 60
+show_missing = true
