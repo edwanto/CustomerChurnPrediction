@@ -1,7 +1,7 @@
 # pyproject.toml — фрагмент
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = ""
 
 [tool.coverage.run]
 source = ["src"]
