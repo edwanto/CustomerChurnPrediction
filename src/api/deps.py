@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from src.feature_store.bus import InMemoryBus
+from src.feature_store.bus import InMemoryBus, make_bus
 from src.feature_store.store import OnlineStore
 
 
@@ -32,16 +32,16 @@ def get_store() -> OnlineStore | None:
     return _store
 
 
-def get_bus() -> InMemoryBus:
-    """Шина в памяти.
+def get_bus():
+    """Шина: Kafka, если задан адрес брокера, иначе в памяти.
 
-    В настоящем развёртывании здесь KafkaBus и отдельный процесс-потребитель.
-    Синхронный вызов потребителя из запроса сделан ради наблюдаемости:
-    иначе эффект события не виден в том же ответе.
+    Выбор делается один раз на процесс. Потребитель вызывается
+    синхронно из запроса ради наблюдаемости: иначе эффект события не
+    виден в том же ответе. При брокере позиция подтверждается им.
     """
     global _bus
     if _bus is None:
-        _bus = InMemoryBus()
+        _bus = make_bus()
     return _bus
 
 

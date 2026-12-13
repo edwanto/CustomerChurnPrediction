@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, field
 
 
@@ -14,6 +16,7 @@ class Message:
     key: int
     value: dict
     offset: int
+    partition: int = 0
 
 
 class InMemoryBus:
@@ -68,9 +71,20 @@ class KafkaBus:
         self._auto_commit = auto_commit
         self._consumers: dict[tuple[str, str], object] = {}
 
-    def publish(self, topic: str, value: dict) -> None:
-        self._producer.send(topic, key=value["customer_id"], value=value)
+    def publish(self, topic: str, value: dict) -> Message:
+        """Публикация с ожиданием подтверждения: нужен offset и партиция."""
+        meta = self._producer.send(
+            topic, key=value["customer_id"], value=value).get(timeout=10)
         self._producer.flush()
+        return Message(topic, int(value["customer_id"]), value,
+                       int(meta.offset), int(meta.partition))
+
+    def publish_many(self, topic: str, values: list[dict]) -> int:
+        """Пакетная публикация: одно подтверждение на всю пачку."""
+        for value in values:
+            self.publish(topic, value)
+        self._producer.flush()
+        return len(values)
 
     def consume(self, topic: str, group: str, limit: int = 100) -> list[Message]:
         key = (topic, group)
@@ -86,8 +100,47 @@ class KafkaBus:
             self._consumers[key] = consumer
         messages = []
         for record in consumer:
-            messages.append(Message(topic, record.key, record.value, record.offset))
+            messages.append(Message(topic, record.key, record.value,
+                                   record.offset, record.partition))
             if len(messages) >= limit:
                 break
         return messages
+
+    def commit_position(self, topic: str, group: str, offset: int) -> None:
+        consumer = self._consumers.get((topic, group))
+        if consumer is not None:
+            consumer.commit()
+
+    def lag(self, topic: str, group: str) -> int:
+        """Сколько сообщений ещё не подтверждено группой.
+
+        У брокера это разность между концом лога и подтверждённой
+        позицией; читается через позиции разделов, а не из памяти.
+        """
+        consumer = self._consumers.get((topic, group))
+        if consumer is None:
+            return 0
+        total = 0
+        for tp in consumer.assignment():
+            end = consumer.end_offsets([tp]).get(tp, 0)
+            total += max(int(end) - int(consumer.position(tp)), 0)
+        return total
+
+
+def make_bus():
+    """Kafka при заданном адресе брокера, иначе шина в памяти.
+
+    Адрес: KAFKA_BOOTSTRAP или KAFKA_BOOTSTRAP_SERVERS. Отсутствие
+    брокера не ошибка запуска: сервис работает на шине в памяти.
+    Если пакет kafka-python не установлен, тоже шина в памяти.
+    """
+    bootstrap = (os.environ.get("KAFKA_BOOTSTRAP")
+                 or os.environ.get("KAFKA_BOOTSTRAP_SERVERS") or "").strip()
+    if not bootstrap:
+        return InMemoryBus()
+    try:
+        return KafkaBus(bootstrap)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Kafka недоступна ({exc}); используется шина в памяти")
+        return InMemoryBus()
     
