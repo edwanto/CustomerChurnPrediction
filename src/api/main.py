@@ -39,7 +39,9 @@ Features = build_feature_model(list(get_features()))
 # proba >= 0.1481 и условие risk_band != "low" — одно и то же: контакт
 # начинается там, где начинается средняя зона. Высокая + средняя дают
 # 30 % строк и полноту 0.9292 (docs/decision_card.csv).
-CONTACT_THRESHOLD = 0.1481
+from src.api.service import THRESHOLD as _RULE_THRESHOLD, predict_stored
+
+CONTACT_THRESHOLD = _RULE_THRESHOLD  # единое правило: score >= 1/3
 
 
 @asynccontextmanager
@@ -55,9 +57,10 @@ app = FastAPI(
         "Предсказание вероятности оттока по 37 признакам витрины "
         "features.customer_features. Онлайн-путь /predict решает по порогу "
         "0.3333 — правило c_FA / (c_FA + c_miss) при отношении цен 2:1. "
-        "Записанное решение отдаёт /predict/from-store: балл и зону оно "
-        "читает из mart.customer_churn_scores, где действуют пороги "
-        "0.6926 и 0.1481 из docs/thresholds.csv."
+        "Записанное решение отдаёт /predict/from-store: оно читает внефолдовый "
+        "балл из mart.customer_churn_scores и решает по тому же правилу. Зоны "
+        "0.6926 и 0.1481 из docs/thresholds.csv — приоритет внутри контакта, "
+        "а не решение о нём."
     ),
     lifespan=lifespan,
 )
@@ -256,14 +259,16 @@ def predict_from_store(payload: StoredPredictionRequest,
                        ) -> StoredPredictionResponse:
     """Балл и зона читаются из таблицы, а не считаются заново.
 
-    Ответ совпадает с записанным решением по построению, а не по
-    совпадению вычислений: пересчёт тем же артефактом по признакам из
-    другого источника даёт иной балл — по 2006 строкам расходятся 287
-    решений (14.3 %), поэтому зона может не совпасть с записанной.
-    Пересчёт на произвольных признаках — /predict.
+    Балл берётся внефолдовый: строка при обучении своего фолда не
+    участвовала, поэтому число честное. Артефакт обучен на всех 2006
+    профилях, поэтому его ответ по ним завышен: на тех же 2006 профилях
+    средний модуль разрыва 0.1076, максимум 0.7751, при одном пороге
+    расходятся 166 решений (8.3 %). Разрыв — это in-sample против
+    внефолдового балла, а не различие источников признаков.
+    Пересчёт на произвольных признаках для нового клиента — /predict.
     """
-    rec = _query_or_503(_read_recorded, payload.customer_id)
-    if rec is None:
+    stored = _query_or_503(predict_stored, payload.customer_id)
+    if stored is None:
         raise HTTPException(
             status_code=404,
             detail=(f"нет записанного решения для customer_id="
@@ -271,26 +276,18 @@ def predict_from_store(payload: StoredPredictionRequest,
                     f"mart.customer_churn_scores в ноутбуке 04"),
         )
 
-    scored_date = pd.Timestamp(rec["scored_at"]).date()
-    if payload.as_of is not None and payload.as_of != scored_date:
+    if payload.as_of is not None and payload.as_of.isoformat() != stored["as_of"]:
         raise HTTPException(
             status_code=409,
             detail=(f"записанное решение относится к снимку "
-                    f"{scored_date.isoformat()}, запрошен "
+                    f"{stored['as_of']}, запрошен "
                     f"{payload.as_of.isoformat()}; расчёт на произвольную "
                     f"дату доступен через /predict"),
         )
 
-    band = str(rec["risk_band"])
+    # Балл, решение и порог считаются в одном месте — service.predict_stored.
     return StoredPredictionResponse(
-        churn_probability=float(rec["churn_proba"]),
-        decision=band != "low",
-        threshold=CONTACT_THRESHOLD,
-        model=str(rec["model_version"]),
-        risk_band=band,
-        customer_id=int(payload.customer_id),
-        as_of=scored_date.isoformat(),
-    )
+        **stored, customer_id=int(payload.customer_id))
 
 
 @app.post("/events", response_model=EventResponse, status_code=201,

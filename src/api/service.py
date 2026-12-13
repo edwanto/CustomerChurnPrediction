@@ -1,7 +1,7 @@
 ﻿"""Загрузка данных, модель и предсказание.
 
 Модель берётся из сохранённого артефакта models/hgb_final.joblib —
-калиброванного, обученного ноутбуком 04 на всех 2006 профилях CORE.
+калиброванного, обученного ноутбуком 04 на всех 5074 строках (2006 профилей CORE).
 Обучение при старте оставлено только аварийным путём: оно даёт in-sample
 баллы, то есть модель отвечает по строкам, которые видела при обучении,
 и её ответы не переносятся на новых клиентов.
@@ -142,6 +142,42 @@ def _to_frame(payload: dict[str, float]) -> pd.DataFrame:
     return pd.DataFrame([values], columns=features)
 
 
+
+def get_oof_scores() -> "pd.DataFrame":
+    """Внефолдовые баллы витрины: по одному на профиль, ключ customer_id.
+
+    Это единственный балл, на котором считаются precision и recall
+    политики контакта: строка при обучении своего фолда не участвовала.
+    """
+    scores = query_df("select * from mart.customer_churn_scores")
+    if not scores["customer_id"].is_unique:
+        raise RuntimeError("витрина баллов: ключ customer_id не уникален")
+    return scores
+
+
+def predict_stored(customer_id: int) -> dict | None:
+    """Записанное внефолдовое решение по клиенту.
+
+    Решение считается здесь же, по THRESHOLD, а не читается из зоны:
+    одно правило решения на все маршруты.
+    """
+    scores = get_oof_scores()
+    row = scores.loc[scores["customer_id"] == int(customer_id)]
+    if row.empty:
+        return None
+    rec = row.iloc[0]
+    proba = float(rec["churn_proba"])
+    return {
+        "churn_probability": proba,
+        "decision": bool(proba >= THRESHOLD),
+        "threshold": THRESHOLD,
+        "score_basis": "oof",
+        "risk_band": str(rec["risk_band"]),
+        "model": str(rec["model_version"]),
+        "as_of": pd.Timestamp(rec["scored_at"]).date().isoformat(),
+    }
+
+
 def predict_one(payload: dict[str, float]) -> dict:
     frame = _to_frame(payload)
     proba = float(get_model().predict_proba(frame)[:, 1][0])
@@ -150,6 +186,7 @@ def predict_one(payload: dict[str, float]) -> dict:
         "decision": proba >= THRESHOLD,
         "threshold": THRESHOLD,
         "model": model_version(),
+        "score_basis": "model",
     }
 
 
@@ -163,6 +200,7 @@ def predict_batch(payloads: list[dict[str, float]]) -> list[dict]:
             "decision": bool(p >= THRESHOLD),
             "threshold": THRESHOLD,
             "model": model_version(),
+            "score_basis": "model",
         }
         for p in probas
     ]

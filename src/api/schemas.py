@@ -41,6 +41,10 @@ class PredictionResponse(BaseModel):
     decision: bool = Field(..., description="решение при рабочем пороге")
     threshold: float = Field(..., description="использованный порог")
     model: str = Field(..., description="идентификатор модели")
+    score_basis: str = Field(
+        ..., description="природа балла: model — пересчёт артефактом "
+                         "по присланным признакам, oof — внефолдовый "
+                         "записанный балл")
 
 
 class BatchRequest(BaseModel):
@@ -100,18 +104,25 @@ class StoredPredictionRequest(BaseModel):
 
 
 class StoredPredictionResponse(PredictionResponse):
-    """Записанное решение. Наследует поля ответа, но меняет их смысл.
+    """Записанное решение по внефолдовому баллу.
 
-    Здесь decision и threshold относятся не к онлайн-порогу 0.3333, а к
-    записанной зоне: decision = risk_band != "low", threshold = 0.1481 —
-    граница средней зоны из docs/thresholds.csv. Описания полей
-    перекрыты, чтобы Swagger не приписывал этому ответу чужой порог.
+    Балл берётся из mart.customer_churn_scores: строка при обучении
+    своего фолда не участвовала, поэтому число честное. Правило решения
+    то же, что у онлайн-пути, — score >= 1/3: один порог на все маршруты.
+    Поле risk_band остаётся, но это приоритет внутри контакта, а не
+    решение о нём.
+
+    Отличие от /predict только в природе балла: там пересчёт артефактом
+    по присланным признакам (score_basis = model), здесь записанный
+    внефолдовый балл (score_basis = oof).
     """
 
     decision: bool = Field(
-        ..., description="контакт по записанной зоне: risk_band != low")
+        ..., description="контакт: churn_probability >= 1/3")
     threshold: float = Field(
-        ..., description="граница средней зоны 0.1481 из docs/thresholds.csv")
+        ..., description="порог решения 1/3, тот же что у /predict")
+    score_basis: str = Field(
+        ..., description="oof — внефолдовый записанный балл")
     risk_band: str = Field(
         ..., description="зона риска: high | medium | low")
     customer_id: int

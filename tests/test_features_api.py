@@ -124,11 +124,26 @@ def test_features_store_unavailable(client, customer_id):
         app.dependency_overrides[get_store] = saved
 
 
-def test_predict_from_store_matches_predict(client, features):
-    """Предсказание из хранилища равно предсказанию по телу запроса."""
+def test_predict_and_stored_share_decision_rule(client, features):
+    """Оба маршрута решают по одному правилу; баллы различаются по построению.
+
+    /predict считает артефактом, обученным на всех профилях (in-sample),
+    /predict/from-store отдаёт внефолдовый балл из витрины. Баллы поэтому
+    расходятся, а решения обязаны совпадать: порог и правило одни.
+
+    Проверяются только клиенты, у которых есть записанный балл: витрина
+    признаков содержит 5074 строки (близнецы), а в mart.customer_churn_scores
+    лежат 2006 профилей, по одному на клиента.
+    """
+    from src.api.service import get_oof_scores
+
     columns = list(get_features())
+    scored = set(get_oof_scores()["customer_id"].astype(int))
+    rows = features[features["customer_id"].astype(int).isin(scored)].head(100)
+    assert len(rows) > 0, "витрина признаков и витрина баллов не пересекаются"
+
     checked = 0
-    for _, row in features.head(100).iterrows():
+    for _, row in rows.iterrows():
         payload = {c: float(row[c]) for c in columns}
         direct = client.post("/predict", json=payload)
         stored = client.post("/predict/from-store",
@@ -137,13 +152,15 @@ def test_predict_from_store_matches_predict(client, features):
         assert stored.status_code == 200, stored.text
         a, b = direct.json(), stored.json()
         assert b["customer_id"] == int(row["customer_id"])
-        assert b["churn_probability"] == pytest.approx(
-            a["churn_probability"], abs=1e-12)
-        assert b["decision"] == a["decision"]
-        assert b["threshold"] == pytest.approx(THRESHOLD)
+        assert a["threshold"] == b["threshold"], (
+            "маршруты должны решать по одному порогу: "
+            f"{a['threshold']} против {b['threshold']}")
+        assert b["decision"] == (b["churn_probability"] >= b["threshold"])
+        assert a["decision"] == (a["churn_probability"] >= a["threshold"])
+        assert b["score_basis"] == "oof"
+        assert a["score_basis"] == "model"
         checked += 1
-    assert checked == 100
-
+    assert checked == len(rows)
 
 def test_predict_from_store_unknown(client):
     r = client.post("/predict/from-store", json={"customer_id": 999999999})
