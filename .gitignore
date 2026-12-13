@@ -21,3 +21,7 @@ pdf.ipynb
 main-checkpoint.py
 quality_old.json
 # Старые копии и мусор
+
+# чистка корня
+.pytest_cache/
+*.checkpoint.ipynb
