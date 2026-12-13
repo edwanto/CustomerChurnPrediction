@@ -34,15 +34,31 @@ def _clean(value, default=''):
 
 
 def _read_env():
-    """Читает .env в первой подходящей кодировке."""
-    if not _ENV.exists():
-        return {}
-    for enc in ('utf-8-sig', 'utf-8', 'cp1251', 'cp1252'):
-        try:
-            return dotenv_values(_ENV, encoding=enc)
-        except (UnicodeDecodeError, UnicodeError):
-            continue
-    return {}
+    """Параметры подключения: .env плюс окружение процесса.
+
+    Окружение процесса главнее файла: в контейнере .env не копируется,
+    а compose передаёт POSTGRES_* переменными. Локально переменных
+    процесса нет, и работает .env — поведение не меняется.
+    """
+    env: dict[str, str] = {}
+    if _ENV.exists():
+        for enc in ('utf-8-sig', 'utf-8', 'cp1251', 'cp1252'):
+            try:
+                env.update({k: v for k, v in dotenv_values(_ENV, encoding=enc).items()
+                            if v is not None})
+                break
+            except (UnicodeDecodeError, UnicodeError):
+                continue
+    for key in ('POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_HOST',
+                'POSTGRES_PORT', 'POSTGRES_DB', 'POSTGRES_HOSTNAME'):
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
+    if env.get('POSTGRES_HOSTNAME'):
+        env.setdefault('POSTGRES_HOST', env['POSTGRES_HOSTNAME'])
+        if not os.environ.get('POSTGRES_HOST'):
+            env['POSTGRES_HOST'] = env['POSTGRES_HOSTNAME']
+    return env
 
 
 def get_engine(echo=False):
