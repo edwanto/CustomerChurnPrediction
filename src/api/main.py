@@ -20,6 +20,7 @@ from src.api.schemas import (
     BatchRequest, BatchResponse, EventPayload, EventResponse, FeatureResponse,
     HealthResponse, ModelInfoResponse, PredictionResponse, ReadyResponse,
     StoredPredictionRequest, StoredPredictionResponse, build_feature_model,
+    ExplanationResponse,
 )
 from src.api.service import (
     FeatureMismatch, get_features, get_model, model_info, model_version,
@@ -39,7 +40,8 @@ Features = build_feature_model(list(get_features()))
 # proba >= 0.1481 и условие risk_band != "low" — одно и то же: контакт
 # начинается там, где начинается средняя зона. Высокая + средняя дают
 # 30 % строк и полноту 0.9292 (docs/decision_card.csv).
-from src.api.service import THRESHOLD as _RULE_THRESHOLD, predict_stored
+from src.api.service import (THRESHOLD as _RULE_THRESHOLD,
+                              predict_stored, explain_one)
 
 CONTACT_THRESHOLD = _RULE_THRESHOLD  # единое правило: score >= 1/3
 
@@ -160,6 +162,26 @@ def info() -> ModelInfoResponse:
 def predict(payload: Features) -> PredictionResponse:
     try:
         return PredictionResponse(**predict_one(payload.model_dump()))
+    except FeatureMismatch as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/predict/explain", response_model=ExplanationResponse,
+          summary="Почему у клиента такой балл")
+def predict_explain(payload: Features) -> ExplanationResponse:
+    """Признаки, которые определяют балл клиента.
+
+    Для каждого из 37 признаков он заменяется опорным значением — медианой
+    у клиентов низкой зоны — и балл считается заново. Разница показывает,
+    что именно двигает прогноз: у этого клиента, а не в модели вообще.
+
+    Глобальная важность (стаж 69.1 % суммарного вклада) считается иначе —
+    аблацией по группам в ноутбуке 03; эти два ответа не заменяют друг друга.
+    """
+    try:
+        return ExplanationResponse(**explain_one(payload.model_dump()))
     except FeatureMismatch as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:

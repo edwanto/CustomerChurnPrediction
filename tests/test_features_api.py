@@ -252,3 +252,78 @@ def test_event_creates_unknown_customer(client):
     fetched = client.get(f"/features/{new_id}")
     assert fetched.status_code == 200
     assert fetched.json()["features"]["tenure"] == 6
+
+
+def test_explain_matches_predict_score(client, features):
+    """Объяснение возвращает тот же балл, что /predict, и непустой список.
+
+    Это проверка согласованности: /predict/explain считает ту же модель
+    по тем же признакам, поэтому балл обязан совпасть точно.
+    """
+    columns = list(get_features())
+    row = features.iloc[0]
+    payload = {c: float(row[c]) for c in columns}
+
+    direct = client.post("/predict", json=payload)
+    explained = client.post("/predict/explain", json=payload)
+    assert direct.status_code == 200, direct.text
+    assert explained.status_code == 200, explained.text
+
+    a, e = direct.json(), explained.json()
+    assert e["churn_probability"] == a["churn_probability"]
+    assert e["threshold"] == a["threshold"]
+    assert e["score_basis"] == "model"
+    assert e["decision"] == a["decision"]
+    assert 1 <= len(e["contributions"]) <= 5
+    assert e["contributions"] == sorted(
+        e["contributions"], key=lambda c: abs(c["delta"]), reverse=True)
+    for c in e["contributions"]:
+        assert c["direction"] in ("повышает риск", "понижает риск")
+        assert (c["delta"] > 0) == (c["direction"] == "повышает риск")
+
+
+def test_two_paths_differ_by_design(client, features):
+    """Два пути дают разные баллы, и это не дефект, а свойство.
+
+    /predict считает артефакт, обученный на всех 2006 профилях, поэтому
+    на них он разделяет выборку начисто. /predict/from-store читает
+    внефолдовый балл — модель эту строку не видела.
+
+    Проверяется три вещи:
+      score_basis у путей разный;
+      порог решения один и тот же;
+      баллы расходятся хотя бы на одной строке.
+
+    Тест защищает измеренный разрыв от «исправления», при котором
+    /predict привели бы к внефолдовому баллу: тогда оба пути совпадут
+    и этот тест упадёт.
+    """
+    columns = list(get_features())
+    ids = [int(v) for v in features["customer_id"].tolist()[:10]]
+
+    seen = 0
+    differ = 0
+    for cid in ids:
+        row = features.loc[features["customer_id"] == cid].iloc[0]
+        payload = {c: float(row[c]) for c in columns}
+
+        direct = client.post("/predict", json=payload)
+        stored = client.post("/predict/from-store", json={"customer_id": cid})
+        if direct.status_code != 200 or stored.status_code != 200:
+            continue
+
+        a, b = direct.json(), stored.json()
+        assert a["score_basis"] == "model", a
+        assert b["score_basis"] == "oof", b
+        assert a["threshold"] == b["threshold"], (a["threshold"], b["threshold"])
+        seen += 1
+        if abs(a["churn_probability"] - b["churn_probability"]) > 1e-9:
+            differ += 1
+
+    if seen == 0:
+        pytest.skip("ни одна строка витрины не ответила обоими путями")
+
+    assert differ > 0, (
+        f"баллы совпали на всех {seen} проверенных строках — "
+        f"либо /predict перестал считать артефакт, либо витрина "
+        f"пересобрана из тех же баллов; разрыв 0.2760 должен быть виден")

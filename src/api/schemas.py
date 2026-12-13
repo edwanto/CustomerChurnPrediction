@@ -47,6 +47,36 @@ class PredictionResponse(BaseModel):
                          "записанный балл")
 
 
+class FeatureContribution(BaseModel):
+    """Вклад одного признака в балл клиента."""
+
+    feature: str = Field(..., description="имя признака")
+    value: float = Field(..., description="значение у клиента")
+    reference: float = Field(
+        ..., description="опорное значение: медиана у клиентов низкой зоны")
+    delta: float = Field(
+        ..., description="изменение балла при замене на опорное: "
+                         "положительное — признак повышает риск")
+    direction: str = Field(..., description="повышает риск | понижает риск")
+
+
+class ExplanationResponse(BaseModel):
+    """Ответ /predict/explain: балл и признаки, которые его определяют."""
+
+    churn_probability: float = Field(..., ge=0.0, le=1.0,
+                                     description="балл клиента")
+    decision: bool = Field(..., description="решение при пороге 1/3")
+    threshold: float = Field(..., description="использованный порог")
+    model: str = Field(..., description="идентификатор модели")
+    score_basis: str = Field(
+        ..., description="откуда балл: model — артефакт, oof — внефолдовый")
+    reference_label: str = Field(
+        ..., description="что взято за опорное значение")
+    contributions: list[FeatureContribution] = Field(
+        ..., description="признаки по убыванию модуля вклада")
+    note: str = Field(..., description="оговорка о неаддитивности вкладов")
+
+
 class BatchRequest(BaseModel):
     customers: list[dict[str, float]] = Field(
         ..., min_length=1, max_length=1000,

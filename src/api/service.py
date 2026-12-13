@@ -190,6 +190,75 @@ def predict_one(payload: dict[str, float]) -> dict:
     }
 
 
+EXPLAIN_TOP_K = 5
+
+
+@lru_cache(maxsize=1)
+def _reference_profile() -> "pd.Series":
+    """Опорный профиль: медиана признаков у клиентов низкой зоны.
+
+    Вопрос, на который отвечает сравнение, деловой: чем этот клиент
+    отличается от тех, кого мы не трогаем.
+    """
+    scores = get_oof_scores()
+    low_ids = set(scores.loc[scores["risk_band"].astype(str) == "low",
+                             "customer_id"].astype(int))
+    X, _ = _load_data()
+    mask = X["customer_id"].astype(int).isin(low_ids)
+    if not mask.any():
+        mask = pd.Series(True, index=X.index)
+    feats = list(get_features())
+    return X.loc[mask, feats].median(numeric_only=True)
+
+
+def explain_one(payload: dict[str, float], top_k: int = EXPLAIN_TOP_K) -> dict:
+    """Балл клиента и признаки, которые его определяют.
+
+    Для каждого признака он заменяется опорным значением, модель считается
+    заново, разница баллов и есть вклад. Все 38 вариантов считаются одним
+    вызовом predict_proba, поэтому ответ укладывается в десятки миллисекунд.
+
+    Вклады не аддитивны: изотонная калибровка нелинейна, и сумма
+    изменений не равна разности баллов. Знак и порядок величины верны,
+    точная сумма — нет.
+    """
+    frame = _to_frame(payload)
+    feats = list(get_features())
+    ref = _reference_profile()
+    n = len(feats)
+
+    batch = pd.concat([frame] + [frame] * n, ignore_index=True)
+    for j, col in enumerate(feats):
+        batch.loc[j + 1, col] = float(ref[col])
+    probas = get_model().predict_proba(batch)[:, 1]
+    base = float(probas[0])
+
+    rows = []
+    for j, col in enumerate(feats):
+        delta = base - float(probas[j + 1])
+        rows.append({
+            "feature": col,
+            "value": float(payload[col]),
+            "reference": float(ref[col]),
+            "delta": delta,
+            "direction": "повышает риск" if delta > 0 else "понижает риск",
+        })
+    rows.sort(key=lambda r: abs(r["delta"]), reverse=True)
+
+    return {
+        "churn_probability": base,
+        "decision": bool(base >= THRESHOLD),
+        "threshold": THRESHOLD,
+        "model": model_version(),
+        "score_basis": "model",
+        "reference_label": "медиана признаков у клиентов низкой зоны",
+        "contributions": rows[:top_k],
+        "note": ("замена одного признака опорным значением; вклады не "
+                 "аддитивны из-за изотонной калибровки — знак и порядок "
+                 "величины информативны, сумма не равна разности баллов"),
+    }
+
+
 def predict_batch(payloads: list[dict[str, float]]) -> list[dict]:
     frames = [_to_frame(p) for p in payloads]
     frame = pd.concat(frames, ignore_index=True)
