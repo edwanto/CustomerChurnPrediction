@@ -145,4 +145,4 @@ def build_artifact(X, y, groups, params=None, inner: int = 5,
 
 def score_matrix_vector(models, X) -> np.ndarray:
     """Среднее по повторам: вектор, который идёт в scores.parquet."""
-    return np.mean([m for m in models], axis=0)
+    return np.mean([m.predict_proba(X)[:, 1] for m in models], axis=0)
