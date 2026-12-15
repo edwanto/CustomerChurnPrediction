@@ -27,7 +27,6 @@ quality_old.json
 docs/archive/
 
 # внутренние документы (не для сдачи)
-docs/report.md
 docs/speech.md
 docs/stability.md
 docs/architecture.md
