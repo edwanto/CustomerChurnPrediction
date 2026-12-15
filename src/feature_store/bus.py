@@ -94,7 +94,7 @@ class KafkaBus:
                 topic, bootstrap_servers=self._bootstrap, group_id=group,
                 auto_offset_reset="earliest", enable_auto_commit=self._auto_commit,
                 value_deserializer=lambda b: json.loads(b.decode("utf-8")),
-                key_deserializer=lambda b: int(b.decode("utf-8")),
+                key_deserializer=lambda b: int(b.decode("utf-8")) if b is not None else None,
                 consumer_timeout_ms=2000,
             )
             self._consumers[key] = consumer
