@@ -1,0 +1,9 @@
+﻿pair,source,delta_ap,ci_lo,ci_hi,wins,p_or_positive
+logreg - hgb_default,folds,-0.1333,-0.1661,-0.0981,1/15,0.001
+hgb - hgb_default,folds,0.0,0.0,0.0,0/15,
+rf - hgb_default,folds,-0.0014,-0.0191,0.018,6/15,0.6072
+et - hgb_default,folds,0.0144,-0.0057,0.0356,9/15,0.6072
+logreg - hgb_default,samples,-0.1352,-0.173,-0.0991,,0.0
+hgb - hgb_default,samples,0.0,0.0,0.0,,0.0
+rf - hgb_default,samples,0.0046,-0.011,0.0215,,0.7075
+et - hgb_default,samples,0.0196,-0.0013,0.0427,,0.9665

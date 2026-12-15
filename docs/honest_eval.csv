@@ -1,0 +1,6 @@
+﻿metric,mean,ci_lo,ci_hi,std_by_seed,folds
+AP,0.7902,0.7436,0.8349,0.008,10
+precision_zone_15,0.7983,0.7434,0.8485,,10
+recall_zone_15,0.6566,0.6064,0.711,,10
+precision_zone_20,0.7163,0.6543,0.7733,,10
+recall_zone_20,0.7851,0.7411,0.8314,,10

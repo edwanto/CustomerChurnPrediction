@@ -1,0 +1,7 @@
+﻿scheme,folds,oof_ap,std
+stratified,5,0.8293,
+stratified,10,0.844,
+stratified,15,0.8585,
+group_copies,5,0.7614,0.0502
+group_copies,10,0.7818,0.0478
+group_copies,15,0.7969,0.0938

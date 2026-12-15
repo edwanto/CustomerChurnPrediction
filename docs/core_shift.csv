@@ -1,0 +1,14 @@
+﻿field,mean_min,mean_max,delta,n_groups_diff
+tenure,10.5788,10.841,0.2622,1532
+warehouse_to_home,14.9307,15.4312,0.5005,1917
+hour_spend_on_app,2.6914,3.0997,0.4083,1260
+number_of_device_registered,3.4671,3.8769,0.4098,1451
+number_of_address,4.0065,4.3679,0.3614,1664
+order_amount_hike_fromlast_year,15.4611,15.8589,0.3978,1789
+coupon_used,1.5628,1.9641,0.4013,1482
+order_count,2.8814,3.2572,0.3759,1512
+day_since_last_order,4.349,4.5877,0.2388,1778
+cashback_amount,178.9024,188.6989,9.7966,2000
+tenure_is_null,0.0663,0.001,-0.0653,131
+flag_tenure_new,0.2144,0.2413,0.0269,54
+flag_tenure_loyal,0.3918,0.4113,0.0194,223

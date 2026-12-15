@@ -25,3 +25,20 @@ quality_old.json
 # чистка корня
 .pytest_cache/
 *.checkpoint.ipynb
+
+# архив
+docs/archive/
+
+# внутренние документы (не для сдачи)
+docs/report.md
+docs/speech.md
+docs/stability.md
+docs/app_description.md
+docs/defect_register.md
+docs/plan.md
+docs/architecture.md
+docs/data_quality_report.md
+docs/glossary.md
+docs/requirements.md
+rubric_assessment.md
+notebooks/docs_03_*.md

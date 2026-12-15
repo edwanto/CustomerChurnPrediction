@@ -16,9 +16,9 @@ a:hover{text-decoration:underline}
 main{padding:18px 24px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
 @media(max-width:1040px){main{grid-template-columns:1fr}}
 .col{display:grid;gap:18px;min-width:0}
-section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0;overflow:hidden}
 h2{font-size:12px;margin:0 0 12px;color:var(--dim);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-table{width:100%;border-collapse:collapse;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 tbody tr{cursor:pointer}
@@ -40,6 +40,38 @@ label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
 .bar.neg{background:#e5484d}
 .empty{color:var(--dim);font-size:13px}
 .note{color:var(--dim);font-size:12px;margin-top:6px;line-height:1.4}
+
+/* Словарь признаков: свёрнут по умолчанию, чтобы не оттеснять сдвиги,
+   которые в карточке главное. */
+details.dict{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+details.dict summary{cursor:pointer;font-size:12px;color:var(--acc);
+  letter-spacing:.03em;list-style:none;padding:2px 0}
+details.dict summary::-webkit-details-marker{display:none}
+details.dict summary:before{content:'▸ '}
+details.dict[open] summary:before{content:'▾ '}
+details.dict table{font-size:12px}
+details.dict td{vertical-align:top;white-space:normal;padding:4px 8px}
+details.dict td.g{white-space:nowrap;color:#c8cfdb}
+details.dict td.f{color:var(--dim);font-size:11px}
+
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;
+    row-gap:1px;padding:6px 0;border-bottom:1px solid var(--line)}
+.kv:last-child{border-bottom:0}
+.kv-k{min-width:0;overflow-wrap:anywhere}
+.kv-v{text-align:right;font-variant-numeric:tabular-nums}
+.kv-h{grid-column:1/-1;color:var(--dim);font-size:11px;line-height:1.35}
+.kv-h.warn{color:#f7c26a}
+
+/* Разложение разницы: два слагаемых и итог, как арифметика. */
+.decomp{margin-top:8px;font-size:12px}
+.decomp .drow{display:grid;grid-template-columns:minmax(0,1fr) auto;
+  column-gap:10px;padding:3px 0}
+.decomp .drow .v{text-align:right;font-variant-numeric:tabular-nums}
+.decomp .drow.muted{color:var(--dim)}
+.decomp .drow.sum{border-top:1px solid var(--line);margin-top:3px;
+  padding-top:5px;font-weight:600}
+.decomp .dh{color:var(--dim);font-size:11px;margin:10px 0 2px;
+  text-transform:uppercase;letter-spacing:.05em}
 </style>
 </head>
 <body>
@@ -64,6 +96,7 @@ label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
         <thead><tr><th>клиент</th><th>вероятность</th><th>группа</th><th>стаж</th><th>жалоба</th><th>дней с заказа</th></tr></thead>
         <tbody id="qbody"></tbody>
       </table>
+      <div class="note" id="qnote"></div>
       <div class="err" id="qerr"></div>
     </section>
 
@@ -76,15 +109,19 @@ label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
   <div class="col">
     <section>
       <h2>Качество</h2>
-      <table><tbody id="qbody2"></tbody></table>
+      <div id="qbody2"></div>
+      <div class="note" id="qnote2"></div>
       <div class="err" id="qerr2"></div>
     </section>
 
     <section>
-      <h2>Песочница: изменить клиента</h2>
+      <h2>Песочница: изменить профиль клиента</h2>
+      <div class="note">база — записанный профиль клиента: меняются три поля,
+        остальные 33 признака остаются его. Это проверка чувствительности
+        модели, а не оценка абстрактного клиента.</div>
       <label>клиент</label><input id="s_customer" type="number" value="50021" min="1">
       <label>стаж, месяцев</label><input id="s_tenure" type="number" value="0" min="0" max="61">
-      <label>жалоба (0/1)</label><input id="s_complain" type="number" value="1" min="0" max="1">
+      <label>жалоба (0/1)</label><input id="s_complain" type="number" value="0" min="0" max="1">
       <label>дней с заказа</label><input id="s_day" type="number" value="7" min="0" max="60">
       <div class="row" style="margin-top:12px"><button id="s_go">Пересчитать</button></div>
       <div id="s_out" style="margin-top:12px"></div>
@@ -103,7 +140,76 @@ if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
     '</div>');
 }
 const $ = id => document.getElementById(id);
-const fx = v => (typeof v === 'number' ? v.toFixed(4) : String(v));
+
+const fx = v => (typeof v === 'number' && isFinite(v)) ? v.toFixed(4)
+                : (v === null || v === undefined ? '—' : String(v));
+
+// Знак обязателен в разложении: «0.0212» без плюса читается как результат,
+// а не как слагаемое.
+const fs = v => (typeof v === 'number' && isFinite(v))
+                ? (v >= 0 ? '+' : '') + v.toFixed(4) : '—';
+
+const BASIS = {
+  oof: 'внефолдовая оценка из scores.parquet',
+  model: 'пересчёт артефактом, обученным на всех профилях (in-sample)'
+};
+
+// Расшифровки по имени группы. Отдельный словарь, а не массив строк:
+// карточка берёт из него ровно те имена, которые пришли в ответе.
+const GLOSS = {
+  'dev_*': {s: 'устройство, с которого заходят',
+            f: 'dev_computer (компьютер), dev_mobile_phone (телефон)'},
+  'pay_*': {s: 'способ оплаты',
+            f: 'кредитная карта, дебетовая, электронный кошелёк, UPI, оплата при получении'},
+  'cat_*': {s: 'категория последнего заказа',
+            f: 'аксессуары для ноутбука, мобильный телефон, мода, продукты, другое'},
+  'marital_*': {s: 'семейное положение',
+                f: 'marital_single, marital_married, marital_divorced'},
+  'tenure_*': {s: 'стаж клиента, месяцев',
+               f: 'tenure; flag_tenure_new = стаж < 2; flag_tenure_loyal = стаж ≥ 12; tenure_is_null'},
+  'hour_spend_on_app_*': {s: 'часов в приложении',
+                          f: 'hour_spend_on_app и отметка «значение неизвестно»'},
+  'order_count_*': {s: 'число заказов',
+                    f: 'order_count и отметка «значение неизвестно»'},
+  'coupon_used_*': {s: 'использовал купон',
+                    f: 'coupon_used и отметка «значение неизвестно»'},
+  'warehouse_to_home_*': {s: 'расстояние от склада до адреса',
+                          f: 'warehouse_to_home и отметка «значение неизвестно»'},
+  'order_amount_hike_*': {s: 'рост суммы заказа к прошлому году',
+                          f: 'order_amount_hike_fromlast_year и отметка «значение неизвестно»'},
+  'cashback_amount': {s: 'сумма кэшбэка'},
+  'city_tier': {s: 'уровень города (1, 2, 3)'},
+  'complain': {s: 'жалоба за последний месяц: 1 да, 0 нет'},
+  'day_since_last_order': {s: 'дней с последнего заказа'},
+  'gender_male': {s: 'пол: 1 мужской, 0 женский'},
+  'number_of_address': {s: 'сколько адресов сохранено'},
+  'number_of_device_registered': {s: 'сколько устройств привязано'},
+  'satisfaction_score': {s: 'оценка удовлетворённости, 1…5'},
+};
+
+// Словарь строится ИЗ ИМЁН, которые пришли в ответе. Признака вне таблицы
+// в нём быть не может по построению.
+function dictHtml(names) {
+  const rows = names.map(name => {
+    const g = GLOSS[name];
+    if (!g) {
+      return '<tr><td class="g">' + name + '</td>' +
+        '<td class="f">нет расшифровки</td></tr>';
+    }
+    return '<tr><td class="g">' + name + '</td>' +
+      '<td>' + g.s + (g.f ? '<div class="f">' + g.f + '</div>' : '') +
+      '</td></tr>';
+  }).join('');
+  return '<details class="dict">' +
+    '<summary>словарь признаков: ' + names.length + ' из таблицы</summary>' +
+    '<table><tbody>' + rows + '</tbody></table>' +
+    '<div class="note" style="margin-top:8px">Расшифровки собраны по именам ' +
+    'полей: официального словаря датасета в проекте нет. Для флагов стажа ' +
+    'указаны настоящие пороги из кода (2 и 12), остальное — чтение имени. ' +
+    'Если словарь есть в data/raw, лучше сверить с ним.</div>' +
+    '</details>';
+}
+
 const STATE = {health: null, quality: null, queue: []};
 let BAND = '';
 
@@ -128,13 +234,11 @@ function fail(el, e) {
 function paintHeader() {
   const h = STATE.health, q = STATE.quality;
   if (!h) return;
-  let s = h['профилей'] + ' профилей · ' + h['модель'] +
-          ' · пороги ' + h['пороги'].high + ' / ' + h['пороги'].medium;
-  if (q && q['оценки'] && q['оценки'].length) {
+  let s = h['профилей'] + ' профилей · ' + h['модель'];
+  if (q && q['оценки'] && q['оценки'].length && q['ди'] && q['ди'].length === 2) {
     const honest = q['оценки'][q['оценки'].length - 1];
-    s = h['профилей'] + ' профилей · ' + h['модель'] +
-        ' · AP ' + fx(honest.ap) +
-        ' [' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']';
+    s += ' · AP ' + fx(honest.ap) +
+         ' [' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']';
   }
   $('hdr').textContent = s;
 }
@@ -149,20 +253,94 @@ async function loadHealth() {
   }
 }
 
+function kv(k, v, hint, warn) {
+  return '<div class="kv">' +
+         '<div class="kv-k">' + k + '</div>' +
+         '<div class="kv-v">' + v + '</div>' +
+         (hint ? '<div class="kv-h' + (warn ? ' warn' : '') + '">' + hint + '</div>' : '') +
+         '</div>';
+}
+
+function ladderHint(e) {
+  const parts = [];
+  if (e.n) parts.push(e.n + ' стр.');
+  if (e['фолдов']) parts.push(e['фолдов'] + ' фолд.');
+  if (e['повторов']) parts.push(e['повторов'] + ' повт.');
+  let hint = parts.join(' · ');
+  if (!e['параметры']) {
+    hint += ' · настройки модели не сохранены';
+    return {hint: hint, warn: true};
+  }
+  return {hint: hint, warn: false};
+}
+
 async function loadQuality() {
   $('qerr2').textContent = '';
+  $('qnote2').textContent = '';
   try {
     const q = await get('/quality');
     STATE.quality = q;
-    const rows = q['оценки'].map(e =>
-      '<tr><td>' + e.label + '</td><td class="mono">' + fx(e.ap) +
-      '</td><td class="mono" style="color:var(--dim)">' + e.n + '</td></tr>').join('');
-    $('qbody2').innerHTML = rows +
-      '<tr><td>разрыв</td><td class="mono">' + fx(q['разрыв']) + '</td><td></td></tr>' +
-      '<tr><td>se / sd</td><td class="mono">' + fx(q.se) + ' / ' + fx(q.sd) + '</td><td></td></tr>' +
-      '<tr><td>95 % ДИ</td><td class="mono">[' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']</td><td></td></tr>' +
-      '<tr><td>пороги</td><td class="mono">' + q['пороги'].high + ' / ' + q['пороги'].medium + '</td><td></td></tr>' +
-      '<tr><td>профилей</td><td class="mono">' + q['профилей'] + '</td><td></td></tr>';
+
+    let html = (q['оценки'] || []).map(e => {
+      const h = ladderHint(e);
+      return kv(e.label, fx(e.ap), h.hint, h.warn);
+    }).join('');
+
+    const lst = q['оценки'] || [];
+    const honest = lst.length ? lst[lst.length - 1] : null;
+    const top = lst.length ? lst[0] : null;
+
+    if (honest) {
+      const leak = honest.ap + (q['разрыв'] || 0);
+      html += kv('разрыв', fx(q['разрыв']),
+                 'вычислено как ' + fx(leak) + ' − ' + fx(honest.ap) +
+                 ': копии клиента остались в обучении');
+    } else {
+      html += kv('разрыв', fx(q['разрыв']), 'утечка через копии клиента');
+    }
+
+    html += kv('полуширина ДИ', fx(q['полуширина_ди']),
+               'из бутстрэпа по группам, не 1.96 × se');
+    html += kv('se по повторам', fx(q['se_по_повторам']),
+               'разброс среднего между повторами; полуширина из него не считается');
+    html += kv('sd по повторам', fx(q['sd_по_повторам']),
+               'разброс между повторами, se = sd / √3');
+
+    if (q['ди'] && q['ди'].length === 2) {
+      html += kv('95 % ДИ', '[' + fx(q['ди'][0]) + '; ' + fx(q['ди'][1]) + ']',
+                 'бутстрэп по группам');
+    }
+    if (q['brier_калиброванного'] !== undefined) {
+      html += kv('Brier', fx(q['brier_калиброванного']), 'среднее по повторам');
+    }
+
+    const p = q['пороги'] || {};
+    html += kv('пороги', p.high + ' / ' + p.medium, 'high 10 % / medium 30 %');
+
+    const z = q['зона_17'];
+    if (z) {
+      html += kv('зона 17 %', fx(z['порог']),
+                 z['клиентов'] + ' кл. · P ' + fx(z['precision']) +
+                 ' · R ' + fx(z['recall']) +
+                 ' · проверочная зона внутри medium, её порог не совпадает с полосами');
+    }
+
+    html += kv('профилей', q['профилей'], 'канон, один на профиль');
+
+    $('qbody2').innerHTML = html;
+
+    let note = 'AP сравнимы только между ступенями с одинаковым протоколом. ';
+    if (top && honest) {
+      note += 'Верхняя ступень считана на ' + (top.n || '?') +
+              ' строках, а не на ' + q['профилей'] + ' профилях: разница ' +
+              fx(top.ap - honest.ap) + ' — это другой протокол, а не ошибка. ';
+      note += 'Разрыв ' + fx(q['разрыв']) + ' — та же база ' +
+              q['профилей'] + ' профилей, но копии клиента не убраны ' +
+              'из обучения. ';
+    }
+    note += 'Настройки модели для верхних ступеней не сохранены: ' +
+            'повторить их нельзя.';
+    $('qnote2').textContent = note;
     paintHeader();
   } catch (e) {
     fail($('qerr2'), e);
@@ -171,10 +349,12 @@ async function loadQuality() {
 
 async function loadQueue() {
   $('qerr').textContent = '';
+  $('qnote').textContent = '';
   try {
     const q = await get('/customers?limit=12' + (BAND ? '&band=' + BAND : ''));
     STATE.queue = q['клиенты'] || [];
     $('qcount').textContent = 'всего ' + q['всего'];
+    if (q['score_basis']) $('qcount').textContent += ' · база ' + q['score_basis'];
     $('qbody').innerHTML = q['клиенты'].map(c =>
       '<tr data-id="' + c.customer_id + '">' +
       '<td class="mono">' + c.customer_id + '</td>' +
@@ -183,13 +363,26 @@ async function loadQueue() {
       '<td class="mono">' + c.tenure + '</td>' +
       '<td class="mono">' + c.complain + '</td>' +
       '<td class="mono">' + c.day_since_last_order + '</td></tr>').join('');
+
+    const page = q['клиенты'] || [];
+    const ties = {};
+    page.forEach(c => { ties[c.churn_proba] = (ties[c.churn_proba] || 0) + 1; });
+    const groups = Object.keys(ties).filter(k => ties[k] > 1);
+    let note = 'балл округлён до 4 знаков при выдаче';
+    if (groups.length) {
+      const big = Math.max.apply(null, groups.map(k => ties[k]));
+      note += '. На этой странице до ' + big + ' строк делят один балл: ' +
+              'калибровка ступенчата. В верхней ступени (балл 1.0) по ' +
+              'внефолдовой базе 8 клиентов, и все 8 ушли, поэтому порядок ' +
+              'внутри неё ни на что не влияет; ниже ступени порядок задан ' +
+              'customer_id.';
+    }
+    $('qnote').textContent = note;
   } catch (e) {
     fail($('qerr'), e);
   }
 }
 
-// Песочница стартует с выбранного клиента: «Пересчитать» без правок
-// покажет разницу между пересчётом и записанной оценкой.
 function fillSandbox(rec) {
   if (!rec) return;
   $('s_customer').value = rec.customer_id;
@@ -210,15 +403,35 @@ async function openCard(id) {
       '<span class="mono" style="margin-left:8px">' + fx(c.churn_proba) + '</span></span></div>';
     if (list.length) {
       const max = Math.max.apply(null, list.map(v => Math.abs(v['вклад']))) || 1;
-      html += '<table><thead><tr><th>признак</th><th>вклад</th><th style="width:40%"></th></tr></thead><tbody>' +
+      html += '<table><thead><tr><th>признак</th>' +
+        '<th title="сдвиг логарифмических шансов">сдвиг</th>' +
+        '<th style="width:40%" title="синяя полоса повышает риск, красная понижает"></th>' +
+        '</tr></thead><tbody>' +
         list.map(v => {
           const w = Math.max(2, Math.round(Math.abs(v['вклад']) / max * 100));
           return '<tr style="cursor:default"><td>' + v['признак'] + '</td>' +
             '<td class="mono">' + v['вклад'].toFixed(3) + '</td>' +
             '<td><div class="bar' + (v['вклад'] < 0 ? ' neg' : '') + '" style="width:' + w + '%"></div></td></tr>';
         }).join('') + '</tbody></table>';
+      html += '<div class="note">сдвиг — в логарифме шансов: ' +
+        '<b>+1.0</b> значит шансы выше примерно в 2.7 раза, <b>+11.7</b> — ' +
+        'в 120 тысяч раз. Складывать столбец в проценты вероятности нельзя: ' +
+        'из этих сдвигов складывается сырой балл артефакта, а не logit ' +
+        'показанной вероятности — она получается из балла калибровкой. ' +
+        'Синие полосы повышают риск, красные понижают. Сортировка по модулю ' +
+        'сдвига, показаны все ' + list.length + ' групп.</div>';
+      html += dictHtml(list.map(v => v['признак']));
     } else {
-      html += '<div class="empty">' + (c['примечание'] || 'вкладов нет') + '</div>';
+      html += '<div class="empty">' + (c['примечание'] || 'вкладов нет') + '</div>' +
+        '<div class="note">файл вкладов читается сервисом при запуске; ' +
+        'если он появился позже, нужен перезапуск</div>';
+    }
+    if (c['score_basis']) {
+      const why = BASIS[c['score_basis']];
+      html += '<div class="note">база балла: ' + c['score_basis'] +
+              (why ? ' — ' + why : '') +
+              '; сдвиги считаны по артефакту, обученному на всех профилях' +
+              '</div>';
     }
     $('card').className = '';
     $('card').innerHTML = html;
@@ -247,40 +460,121 @@ document.querySelectorAll('[data-band]').forEach(b => {
   });
 });
 
-// Пересчёт идёт тем же артефактом, что и запись в mart, но признаки
-// берутся из другого источника, поэтому баллы расходятся: по 2006
-// строкам не совпадают 287 решений (14.3 %). Показываем оба числа
-// и разницу, иначе рядом стоящие оценки выглядят как ошибка.
+function postScore(body) {
+  return get('/score', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+}
+
+// Пересчёт отвечает на вопрос «что будет, если у ЭТОГО клиента изменится
+// стаж, жалоба или давность заказа». Остальные 33 признака берутся из его
+// записанной строки, поэтому customer_id обязателен.
+//
+// Разложение разницы собрано здесь, на странице, из трёх источников,
+// потому что сервер отдаёт только текущий балл:
+//   1. записанный внефолдовый балл — /customers/{id} (scores.parquet)
+//   2. балл артефакта на ИСХОДНЫХ полях — второй вызов /score с "записано"
+//   3. балл артефакта на изменённых полях — первый вызов /score
+// Разница баз = (2) - (1), эффект правки = (3) - (2). Без этого −0.1883
+// читается как промах модели, хотя в нём сложены две причины.
 $('s_go').addEventListener('click', async () => {
   $('s_err').textContent = '';
   $('s_out').textContent = 'считаю…';
   try {
-    const body = {
-      customer_id: Number($('s_customer').value),
+    const cid = Number($('s_customer').value);
+    const now = {
+      customer_id: cid,
       tenure: Number($('s_tenure').value),
       complain: Number($('s_complain').value),
       day_since_last_order: Number($('s_day').value)
     };
-    const [d, stored] = await Promise.all([
-      get('/score', {
-        method: 'POST',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify(body)
-      }),
-      get('/customers/' + body.customer_id).catch(() => null)
-    ]);
-    let html = '<b class="mono" style="font-size:20px">' + fx(d.churn_proba) + '</b> ' +
-      '<span class="pill ' + d.risk_band + '">' + d.risk_band + '</span>' +
-      '<div class="note">клиент ' + d.customer_id + ' · пересчёт развёрнутой моделью</div>';
-    if (stored) {
-      const delta = d.churn_proba - stored.churn_proba;
-      html += '<div class="note">записанная оценка: <b class="mono">' +
-        fx(stored.churn_proba) + '</b>' +
-        (Math.abs(delta) > 0.0005
-          ? ' · разница ' + (delta > 0 ? '+' : '') + delta.toFixed(4) +
-            ' — пересчёт тем же артефактом, расхождение 287 строк из 2006 (14.3 %)'
-          : ' · совпадает') + '</div>';
+
+    const d = await postScore(now);
+    const was = d['записано'] || {};
+    const hasWas = (was.tenure !== undefined);
+
+    // Второй пересчёт: те же 33 признака, но исходные три поля.
+    // Нужен, чтобы отделить влияние правки от разницы баз.
+    let dOrig = null;
+    if (d['признаки_изменены'] && hasWas) {
+      dOrig = await postScore({
+        customer_id: cid,
+        tenure: was.tenure,
+        complain: was.complain,
+        day_since_last_order: was.day_since_last_order,
+        day_since_last_order_is_null: !!was.day_since_last_order_is_null
+      });
     }
+
+    const stored = await get('/customers/' + cid).catch(() => null);
+
+    const pNow = d.churn_proba;
+    const pOrig = dOrig ? dOrig.churn_proba : pNow;
+    const pStored = stored ? stored.churn_proba : null;
+
+    const profileNow = now.tenure + '/' + now.complain + '/' + now.day_since_last_order;
+    const profileWas = hasWas
+      ? was.tenure + '/' + was.complain + '/' + was.day_since_last_order : null;
+
+    let html = '<div style="font-size:22px" class="mono">' +
+      '<b>' + fx(pNow) + '</b> ' +
+      '<span class="pill ' + d.risk_band + '">' + d.risk_band + '</span></div>' +
+      '<div class="note">профиль ' + profileNow + ' · артефакт (база model)</div>';
+
+    const shifts = d['изменено'] || [];
+    if (shifts.length) {
+      html += '<div class="note">изменено: ' +
+        shifts.map(s => s['поле'] + ' ' + s['было'] + ' → ' + s['стало'])
+              .join(', ') + '</div>';
+    } else {
+      html += '<div class="note">поля не менялись: профиль как в витрине</div>';
+    }
+
+    // Разложение печатается только когда есть чем: без исходных полей
+    // и записанного балла слагаемые не из чего сложить.
+    if (hasWas && pStored !== null) {
+      const baseDiff = pOrig - pStored;
+      const editDiff = pNow - pOrig;
+      const total = pNow - pStored;
+      const gap = Math.abs(total - (baseDiff + editDiff));
+
+      html += '<div class="decomp"><div class="dh">как сложилась разница</div>' +
+        '<div class="drow muted"><span>записанный балл (' + profileWas +
+        '), внефолдовый</span><span class="v">' + fx(pStored) + '</span></div>' +
+        '<div class="drow muted"><span>артефакт без правки (' + profileWas +
+        ')</span><span class="v">' + fx(pOrig) + '</span></div>' +
+        '<div class="drow"><span>разница баз: та же строка, разный счёт</span>' +
+        '<span class="v">' + fs(baseDiff) + '</span></div>' +
+        '<div class="drow"><span>эффект правки</span>' +
+        '<span class="v">' + fs(editDiff) + '</span></div>' +
+        '<div class="drow sum"><span>итого' +
+        (gap > 0.0002 ? ' (расхождение ' + gap.toFixed(4) + ')' : '') +
+        '</span><span class="v">' + fs(total) + '</span></div>' +
+        '</div>';
+    }
+
+    // Смена флага стажа объясняет «неожиданное» направление: стаж 0 -> 2
+    // обнуляет flag_tenure_new, а он в SHAP весит больше, чем жалоба.
+    const fl = d['флаг_стажа_сменился'];
+    if (fl && fl['было'] !== fl['стало']) {
+      html += '<div class="note">flag_tenure_new сменился ' +
+        (fl['было'] ? '1 → 0' : '0 → 1') + ': этот признак весомее правки ' +
+        'жалобы, поэтому направление балла может не совпасть с ожиданием' +
+        '</div>';
+    }
+
+    if (pNow >= 0.9999) {
+      html += '<div class="note">балл на верхней ступени калибровки: ' +
+        'дальнейший рост признаков его уже не поднимает. Это край шкалы, ' +
+        'а не отсутствие реакции на правку.</div>';
+    }
+
+    html += '<div class="note">остальные 33 признака взяты из профиля ' +
+      'клиента ' + cid + '. Сравнивать этот балл с другими клиентами ' +
+      'нельзя: вход неполный.</div>';
+
     $('s_out').innerHTML = html;
   } catch (e) {
     $('s_out').textContent = '';
