@@ -12,19 +12,16 @@ data/processed/quality_old.json
 _old_media/
 docs/presentation_old.pptx
 architecture.bat
-# Черновики правок и сборки — не часть проекта
+
+# черновики правок и сборки — не часть проекта
 apply_fix*.py
 _build_nb.py
 pdf.ipynb
 *.ipynb.bak
+*.checkpoint.ipynb
 *_checkpoint.ipynb
 main-checkpoint.py
 quality_old.json
-# Старые копии и мусор
-
-# чистка корня
-.pytest_cache/
-*.checkpoint.ipynb
 
 # архив
 docs/archive/
@@ -33,9 +30,6 @@ docs/archive/
 docs/report.md
 docs/speech.md
 docs/stability.md
-docs/app_description.md
-docs/defect_register.md
-docs/plan.md
 docs/architecture.md
 docs/data_quality_report.md
 docs/glossary.md
