@@ -42,3 +42,8 @@ docs/glossary.md
 docs/requirements.md
 rubric_assessment.md
 notebooks/docs_03_*.md
+
+# артефакты тестов
+.coverage
+htmlcov/
+.pytest_cache/
