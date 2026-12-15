@@ -10,3 +10,5 @@ fastapi==0.165.0
 pydantic==2.14.4
 uvicorn[standard]==0.55.0
 kafka-python==2.0.2
+pyarrow==26.0.1
+joblib==1.6.0

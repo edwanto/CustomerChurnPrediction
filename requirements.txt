@@ -30,3 +30,7 @@ pytest-cov==7.1.0
 # --- необязательные: проект работает и без них ---
 kafka-python>=2.0.2  # KafkaBus: импорт внутри метода, нужен только с брокером
 # redis  # RedisOnlineStore: альтернатива Postgres для online-хранилища
+
+# parquet и артефакты
+pyarrow==26.0.1
+joblib==1.6.0
