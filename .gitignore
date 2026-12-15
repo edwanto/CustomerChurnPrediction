@@ -47,3 +47,6 @@ notebooks/docs_03_*.md
 .coverage
 htmlcov/
 .pytest_cache/
+
+# черновики
+**/untitled*.py
