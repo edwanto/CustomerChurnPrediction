@@ -143,7 +143,7 @@ def ready(response: Response) -> ReadyResponse:
 def info() -> ModelInfoResponse:
     """algorithm называет фактический класс загруженного объекта.
 
-    CalibratedClassifierCV — артефакт из models/hgb_final.joblib;
+    CalibratedClassifierCV — артефакт из models/hgb_final_grouped.joblib;
     HistGradientBoostingClassifier — аварийный путь обучения на витрине.
     params при этом всегда параметры HGB из docs/model_params_hgb.json:
     обёртка калибровки своих гиперпараметров не имеет.

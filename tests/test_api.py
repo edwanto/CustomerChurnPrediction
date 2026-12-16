@@ -36,8 +36,11 @@ def test_model_info(client):
     body = r.json()
     assert body["n_features"] == 37
     assert len(body["features"]) == 37
-    assert body["trained_on"] == 5074
-    assert body["positives"] == 841
+    # Канон артефакта: 2006 профилей, 367 уходов. Витрина (5074 / 841) —
+    # это features.customer_features, на ней артефакт не обучался.
+    assert body["trained_on"] == 2006
+    assert body["positives"] == 367
+    assert body["version"] == "hgb-37-isotonic-v2-grouped"
     assert body["threshold"] == pytest.approx(THRESHOLD)
 
 

@@ -256,10 +256,10 @@ def main() -> int:
         print(f"\nСпирмен: старый артефакт ↔ OOF {spearmanr(m['s_old'], m['oof']).correlation:.4f}")
         print(f"Спирмен: новая процедура ↔ OOF {spearmanr(m['s_new'], m['oof']).correlation:.4f}")
         for thr, label in ((THR_ZONE17, "0.4613"), (THR_SERVICE, "1/3")):
-            d_new = int(((m["s_new"] >= thr) != (m["oof"] >= thr)).sum())
-            d_old = int(((m["s_old"] >= thr) != (m["oof"] >= thr)).sum())
-            print(f"расходятся с OOF при {label:<8}: старый {d_old:>4}, "
-                  f"новый {d_new:>4}")
+            diff_new = int(((m["s_new"] >= thr) != (m["oof"] >= thr)).sum())
+            diff_old = int(((m["s_old"] >= thr) != (m["oof"] >= thr)).sum())
+            print(f"расходятся с OOF при {label:<8}: старый {diff_old:>4}, "
+                  f"новый {diff_new:>4}")
     else:
         print("scores.parquet не сопоставлен по customer_id, сверка пропущена")
 
@@ -291,6 +291,8 @@ def main() -> int:
         "моделей_внутри": 1,
         "повторов_усреднения": 0,
         "признаков": int(len(feats)),
+        "обучающих_строк": int(len(y)),
+        "уходов": int(y.sum()),
         "параметры": params,
         "параметры_источник": "docs/model_params_hgb.json",
         "внутренних_фолдов": a.inner,

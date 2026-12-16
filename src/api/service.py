@@ -1,6 +1,6 @@
 ﻿"""Загрузка данных, модель и предсказание.
 
-Модель берётся из сохранённого артефакта models/hgb_final.joblib —
+Модель берётся из сохранённого артефакта models/hgb_final_grouped.joblib —
 калиброванного, обученного ноутбуком 04 на всех 5074 строках (2006 профилей CORE).
 Обучение при старте оставлено только аварийным путём: оно даёт in-sample
 баллы, то есть модель отвечает по строкам, которые видела при обучении,
@@ -24,9 +24,13 @@ from src.utils.db import query_df
 
 ROOT = Path(__file__).resolve().parents[2]
 PARAMS_PATH = ROOT / "docs" / "model_params_hgb.json"
-MODEL_PATH = ROOT / "models" / "hgb_final.joblib"
+MODEL_PATH = ROOT / "models" / "hgb_final_grouped.joblib"
+META_PATH = ROOT / "models" / "hgb_final_grouped.json"
 
-ARTIFACT_VERSION = "hgb-37-isotonic-v1"
+try:
+    ARTIFACT_VERSION = json.loads(META_PATH.read_text(encoding="utf-8"))["версия"]
+except (OSError, KeyError, ValueError):
+    ARTIFACT_VERSION = "hgb-37-isotonic-v2-grouped"
 FIT_VERSION = "hgb-37-fit"
 
 KEY = "customer_id"
@@ -275,15 +279,20 @@ def predict_batch(payloads: list[dict[str, float]]) -> list[dict]:
     ]
 
 
+def _model_meta() -> dict:
+    """Метаданные артефакта: обучающая выборка канона, а не размер витрины."""
+    return json.loads(META_PATH.read_text(encoding="utf-8"))
+
+
 def model_info() -> dict:
     """Параметры модели. Набор ключей не расширяется: его читает схема ответа."""
-    X, y = _load_data()
+    meta = _model_meta()
     return {
         "algorithm": type(get_model()).__name__,
         "params": get_params(),
         "n_features": len(get_features()),
         "features": list(get_features()),
         "threshold": THRESHOLD,
-        "trained_on": len(X),
-        "positives": int(np.sum(y)),
+        "trained_on": meta["обучающих_строк"],
+        "positives": meta["уходов"],
     }

@@ -47,6 +47,8 @@ htmlcov/
 docs/*.pdf
 *.bak
 patch*.py
+*.bak[0-9]*
+models/hgb_final_before_grouped.joblib
 
 # разведочные рисунки ноутбука 03: ни один документ на них
 # не ссылается. Проверяемые ячейкой 24 fig_calibration,
