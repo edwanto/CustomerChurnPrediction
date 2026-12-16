@@ -51,7 +51,7 @@ FEATS_PATH = MODELS / "feats.json"
 FEATURES_PATH = PROC / "features_dedup.parquet"
 
 # Те же группы, что в make_contribs.py, но собранные по префиксу из feats,
-# а не из списка, набранного руками: имя order_amount_hike_fromlastyear
+# а не из списка, набранного руками: имя order_amount_hike_fromlast_year
 # в прошлой версии не совпало с хардкодом, и кластер распался на два поля.
 CLUSTER_PREFIXES = ["tenure_", "hour_spend_on_app", "order_count",
                     "coupon_used", "warehouse_to_home", "order_amount_hike"]

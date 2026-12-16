@@ -115,7 +115,7 @@ LEVEL_HIGH, LEVEL_MEDIUM = 0.10, 0.30
 
 COUNTERS = ["order_count", "coupon_used", "hour_spend_on_app",
             "number_of_device_registered", "number_of_address",
-            "warehouse_to_home", "order_amount_hike_fromlastyear"]
+            "warehouse_to_home", "order_amount_hike_fromlast_year"]
 TIME_BOUND = ["cashback_amount", "day_since_last_order"]
 TENURE_DERIVED = ["tenure", "flag_tenure_new", "flag_tenure_loyal",
                   "tenure_is_null"]

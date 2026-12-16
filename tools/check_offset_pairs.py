@@ -45,7 +45,7 @@ OUT_FIELDS = ROOT / "docs" / "offset_fields.csv"
 
 CORE_DROP = [
     "tenure", "tenure_is_null", "flag_tenure_new", "flag_tenure_loyal",
-    "day_since_last_order", "order_amount_hike_fromlastyear" ,
+    "day_since_last_order",
     "order_amount_hike_fromlast_year",
     "order_count", "coupon_used", "hour_spend_on_app", "warehouse_to_home",
     "number_of_device_registered", "number_of_address", "cashback_amount",
