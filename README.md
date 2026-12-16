@@ -2,6 +2,13 @@
 
 Учебный проект. Семь блоков, 100 баллов.
 
+## Репозиторий
+
+Код, документация и артефакты: [github.com/edwanto/CustomerChurnPrediction](https://github.com/edwanto/CustomerChurnPrediction)
+
+- Отчёт: [docs/report.md](docs/report.md)
+- Презентация: [presentation.pptx](presentation.pptx)
+
 ## Задача
 
 Бинарная классификация: определить клиента, который уйдёт, чтобы успеть предложить удержание.
