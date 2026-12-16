@@ -44,3 +44,16 @@ htmlcov/
 # черновики
 **/untitled*.py
 ~$*.pptx
+docs/*.pdf
+*.bak
+patch*.py
+
+# разведочные рисунки ноутбука 03: ни один документ на них
+# не ссылается. Проверяемые ячейкой 24 fig_calibration,
+# fig_thresholds и fig_zones остаются под контролем версий.
+docs/fig_cost_importance.png
+docs/fig_half_composition.png
+docs/fig_multiplicity.png
+docs/fig_quarters.png
+docs/fig_surface_tenure.png
+docs/fig_transfer_03.png

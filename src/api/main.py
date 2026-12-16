@@ -37,9 +37,9 @@ from sqlalchemy.exc import OperationalError
 Features = build_feature_model(list(get_features()))
 
 # Граница средней зоны из docs/thresholds.csv (ноутбук 04). Условие
-# proba >= 0.1481 и условие risk_band != "low" — одно и то же: контакт
+# proba >= 0.1202 и условие risk_band != "low" — одно и то же: контакт
 # начинается там, где начинается средняя зона. Высокая + средняя дают
-# 30 % строк и полноту 0.9292 (docs/decision_card.csv).
+# 30 % строк и совместную полноту 0.9210 (docs/decision_card.csv).
 from src.api.service import (THRESHOLD as _RULE_THRESHOLD,
                               predict_stored, explain_one)
 
@@ -61,7 +61,7 @@ app = FastAPI(
         "0.3333 — правило c_FA / (c_FA + c_miss) при отношении цен 2:1. "
         "Записанное решение отдаёт /predict/from-store: оно читает внефолдовый "
         "балл из mart.customer_churn_scores и решает по тому же правилу. Зоны "
-        "0.6926 и 0.1481 из docs/thresholds.csv — приоритет внутри контакта, "
+        "0.7367 и 0.1202 из docs/thresholds.csv — приоритет внутри контакта, "
         "а не решение о нём."
     ),
     lifespan=lifespan,
