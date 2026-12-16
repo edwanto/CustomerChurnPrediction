@@ -107,7 +107,7 @@ TIME_BOUND = ["cashback_amount", "day_since_last_order"]
 TENURE_DERIVED = ["tenure", "flag_tenure_new", "flag_tenure_loyal",
                   "tenure_is_null"]
 EXCLUDE_CORE = COUNTERS + TIME_BOUND + TENURE_DERIVED
-DROP = {"customer_id", "load_id", "churn"}
+DROP = {"customer_id", "load_id", "churn", "churn_proba"}
 
 DEFAULT_PARAMS = {"min_samples_leaf": 20, "max_leaf_nodes": 63, "max_iter": 800,
                   "learning_rate": 0.05, "l2_regularization": 0.0}

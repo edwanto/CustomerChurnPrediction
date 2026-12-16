@@ -65,7 +65,7 @@ THR_ZONE17 = 0.4613
 THR_SERVICE = 1.0 / 3.0
 MAIN_OFFSET = 1470
 MAX_DIFF = 2
-DROP = {"customer_id", "load_id", "churn"}
+DROP = {"customer_id", "load_id", "churn", "churn_proba"}
 
 
 def title(t: str) -> None:
