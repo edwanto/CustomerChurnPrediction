@@ -13,7 +13,7 @@
 
 ЧТО ИСПРАВЛЕНО ОТНОСИТЕЛЬНО ПРЕЖНЕЙ ВЕРСИИ
 -------------------------------------------
-1. Модель обучается с параметрами из models/model_params_hgb.json, а не
+1. Модель обучается с параметрами из docs/model_params_hgb.json, а не
    с умолчаниями sklearn. Прежняя версия вызывала
    HistGradientBoostingClassifier(random_state=0) — то есть проверяла
    модель, которой нет в проде: у sklearn max_iter 100, learning_rate 0.1,
