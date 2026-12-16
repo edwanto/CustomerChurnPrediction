@@ -22,6 +22,7 @@ max → AP 0.8874, разница +0.0283. Но AP случайного клас
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -35,6 +36,9 @@ PROC = ROOT / "data" / "processed"
 FULL = PROC / "features_full.parquet"
 CANON = PROC / "features_dedup.parquet"
 OUT_CSV = ROOT / "docs" / "rule_prevalence.csv"
+PARAMS_JSON = ROOT / "docs" / "model_params_hgb.json"
+PARAMS = json.loads(PARAMS_JSON.read_text(encoding="utf-8")) if PARAMS_JSON.exists() else {}
+
 
 CORE_DROP = [
     "tenure", "tenure_is_null", "flag_tenure_new", "flag_tenure_loyal",
@@ -96,7 +100,7 @@ def evaluate(X: pd.DataFrame, y: np.ndarray, folds: int) -> tuple[float, int, fl
 
     prev = float(y.mean())
     cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=0)
-    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0),
+    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0, **PARAMS),
                               X, y, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
     return float(average_precision_score(y, proba)), int(y.sum()), prev
 

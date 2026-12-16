@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -42,6 +43,9 @@ sys.path.insert(0, str(ROOT))
 
 FULL = ROOT / "data" / "processed" / "features_full.parquet"
 OUT_CSV = ROOT / "docs" / "label_disagreement.csv"
+PARAMS_JSON = ROOT / "docs" / "model_params_hgb.json"
+PARAMS = json.loads(PARAMS_JSON.read_text(encoding="utf-8")) if PARAMS_JSON.exists() else {}
+
 
 CORE_DROP = [
     "tenure", "tenure_is_null", "flag_tenure_new", "flag_tenure_loyal",
@@ -105,7 +109,7 @@ def safe_ap(X: pd.DataFrame, y: np.ndarray, folds: int) -> float:
     n_neg = len(y) - n_pos
     k = max(2, min(folds, n_pos, n_neg))
     cv = StratifiedKFold(n_splits=k, shuffle=True, random_state=0)
-    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0),
+    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0, **PARAMS),
                               X, y, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
     return float(average_precision_score(y, proba))
 

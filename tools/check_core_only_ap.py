@@ -28,6 +28,7 @@ tenure, day_since_last_order, order_count, coupon_used, cashback_amount и др.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -40,6 +41,9 @@ sys.path.insert(0, str(ROOT))
 PROC = ROOT / "data" / "processed"
 FULL = PROC / "features_full.parquet"
 OUT_CSV = ROOT / "docs" / "core_only_ap.csv"
+PARAMS_JSON = ROOT / "docs" / "model_params_hgb.json"
+PARAMS = json.loads(PARAMS_JSON.read_text(encoding="utf-8")) if PARAMS_JSON.exists() else {}
+
 
 CORE_DROP = [
     "tenure", "tenure_is_null", "flag_tenure_new", "flag_tenure_loyal",
@@ -91,7 +95,7 @@ def oof_ap(X: pd.DataFrame, y: np.ndarray, folds: int) -> float:
     from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
     cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=0)
-    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0),
+    proba = cross_val_predict(HistGradientBoostingClassifier(random_state=0, **PARAMS),
                               X, y, cv=cv, method="predict_proba", n_jobs=1)[:, 1]
     return float(average_precision_score(y, proba))
 
